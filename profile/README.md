@@ -5,7 +5,7 @@
 최근 **24시간**의 활력징후·검사 수치로 패혈증 발병 **약 6시간 전 조기 경보**를 목표로 한 연구용 프로토타입입니다. 
 
 [PhysioNet/CinC Challenge 2019](https://physionet.org/content/challenge-2019/1.0.0/)
-[결과 화면](#결과-화면) · [모델 평가](#모델-평가) · [로컬 실행](#로컬-실행) · [팀원별 기여](#팀원별-기여)
+[결과 화면](#결과-화면) · [모델 평가](#모델-평가) · [로컬 실행](#로컬-실행) · [팀원별 역할](#팀원별-역할)
 
 ## 주요 기능
 
@@ -113,10 +113,12 @@ SEWS_MODE=api API_BASE_URL=http://127.0.0.1:8000 .venv/bin/python -m streamlit r
 
 브라우저에서 [127.0.0.1:8501](http://127.0.0.1:8501) 접속. 데모가 실행 중이라면 같은 포트를 사용하므로 먼저 종료합니다.
 
-## 팀원별 기여
 
-| GitHub | 주요 기여 |
-| --- | --- |
-| [@Han0615](https://github.com/Han0615) | AI · 데이터 전처리 · 특징 설계 · 모델 학습·검증 · FastAPI 추론 연동 |
-| [@dazigeum](https://github.com/dazigeum) | Backend · PhysioNet 변환·검증 · 연구 재생 시각 · SQLite 일괄 적재 |
-| [@kyungjunn](https://github.com/kyungjunn) | Frontend · Streamlit 대시보드 · API 연동 · 경보 확인·조치 UI · 수동 경보 이력 |
+## 팀원별 역할
+
+| GitHub | 담당 영역 | 주요 업무 |
+| --- | --- | --- |
+| [@Han0615](https://github.com/Han0615) | AI 모델링 | 시계열 특징 설계 · 모델 학습 · 환자 단위 교차검증 |
+| [@handahyun](https://github.com/handahyun) | 데이터·백엔드 | PhysioNet 변환·검증 · SQLite 적재 · FastAPI 연동 |
+| [@kyungjunn](https://github.com/kyungjunn) | 프론트엔드 | ICU 대시보드 · 경보 확인·조치 화면 · 시연 화면 구성 |
+| [@mooonu](https://github.com/mooonu) | 성능 평가·경보 정책 | 성능 지표 분석 · Utility 기반 임계값 비교 · 발표 결과 정리 |
