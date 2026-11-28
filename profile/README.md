@@ -1,66 +1,121 @@
-# SEWS — ICU 패혈증 조기 경보 시스템
+# SEWS · ICU 패혈증 조기 경보 시스템
 
-> **Team.중증예상센터** | PhysioNet/CinC Challenge 2019 데이터 기반 **최근 24시간 관측 → 약 6시간 조기 패혈증 경보** 프로토타입
+**Team.중증예상센터** · 중환자실(ICU) 시간별 관측 → 패혈증 위험 점수 → 경보 확인·조치 기록
 
-본 프로젝트는 중환자실(ICU) 환자의 시간별 생체징후 및 검사 수치를 분석해 패혈증 위험도를 조기에 탐지하고, 임상의가 환자 추세와 경보 이력을 확인할 수 있도록 구현한 **연구·과제용 프로토타입**입니다. *(실제 임상 적용이 검증된 의료기기가 아니며, 모델 점수는 패혈증 발생 확률이나 의학적 진단이 아닙니다.)*
+최근 **24시간**의 활력징후·검사 수치로 패혈증 발병 **약 6시간 전 조기 경보**를 목표로 한 연구용 프로토타입입니다. [PhysioNet/CinC Challenge 2019](https://physionet.org/content/challenge-2019/1.0.0/)
 
----
+[결과 화면](#결과-화면) · [모델 평가](#모델-평가) · [로컬 실행](#로컬-실행) · [팀원별 기여](#팀원별-기여)
 
-## 레포지토리 구성
+## 주요 기능
 
-| 저장소 | 역할 | 주요 기술 |
-|---|---|---|
-| [**AI**](https://github.com/Sepis-SEWS/AI) | 데이터 EDA, 환자 단위 분할, 24h 특징 추출, XGBoost/LSTM 학습·검증·SHAP·Calibration 및 추론 모듈 | Python, PyTorch, XGBoost, scikit-learn, SHAP |
-| [**Backend**](https://github.com/Sepis-SEWS/Backend) | FastAPI 기반 추론·대시보드 API 서빙, PhysioNet 2019 변환·검증·일괄 적재 CLI, SQLite 영구 저장 | Python 3.11, FastAPI, Uvicorn, Pydantic, SQLite |
-| [**Frontend**](https://github.com/Sepis-SEWS/Frontend) | Streamlit 기반 ICU 통합 모니터, 환자 상세 24시간 추세, 경보 이력 및 확인·조치 기록 UI | Python 3.11, Streamlit |
+| 기능 | 핵심 구현 |
+| --- | --- |
+| 조기 경보 | 시간별 관측 16개 변수 · 최근 24시간 LSTM 추론 · 모델 출력 `0.2`(화면 20점) 이상 경보 · 관측 24행 미만은 계산 불가 |
+| ICU 통합 모니터 | 환자·고위험·미확인 경보 집계 · 환자 검색 · 담당자·위험 단계 필터 |
+| 환자 상세 | 최근 24시간 위험 점수·활력징후·검사 추세 · 결측·예측 불가 표시 |
+| 경보 대응 | 모델 경보·수동 경보 이력 · 경보 확인 · 평가·조치 기록 · API 모드 SQLite 저장 |
 
----
+화면 점수는 **연구용 모델 점수(0–100점)**이며, 임상 진단과 발생 확률 산정에는 사용하지 않습니다.
 
-## 시스템 아키텍처
+## 결과 화면
 
-```text
-비식별 관측 JSON ─▶ 입력 검증 ─▶ AI LSTM 추론 (최근 24h) ─▶ SQLite 저장
-                                                                 ↕
-                                         Streamlit 대시보드 ◀─▶ FastAPI
-```
+Streamlit **합성 데이터 데모** 캡처 · 합성 환자 24명 · 경보 4건
 
-- **역할 분리**: Frontend(Streamlit)는 AI 모델 파일을 직접 읽지 않고, 반드시 Backend(FastAPI) HTTP API를 통해서만 데이터 조회·경보 처리·추론 결과를 받아옵니다.
-- **데이터 누수 방지**: 환자 ID 기준 분할(Train 25,814 / Validation 6,454 / Test 8,068)을 고정하고, 현재 시점까지의 과거 데이터만 사용해 추론합니다.
+[![통합 모니터 · 환자 및 위험도 요약](https://raw.githubusercontent.com/Sepis-SEWS/.github/main/profile/assets/monitor.webp)](https://github.com/Sepis-SEWS/.github/blob/main/profile/assets/monitor.webp)
 
----
+| 환자 상세 | 경보 이력 |
+| --- | --- |
+| [![환자 상세 · 위험 점수와 24시간 추세](https://raw.githubusercontent.com/Sepis-SEWS/.github/main/profile/assets/patient.webp)](https://github.com/Sepis-SEWS/.github/blob/main/profile/assets/patient.webp) | [![경보 이력 · 경보 목록과 평가·조치 기록](https://raw.githubusercontent.com/Sepis-SEWS/.github/main/profile/assets/alerts.webp)](https://github.com/Sepis-SEWS/.github/blob/main/profile/assets/alerts.webp) |
 
-## 주요 구현 사항
+**시연 순서** · 통합 모니터 → 환자 `P-2041` 상세 → 경보 확인 → 평가·조치 저장
 
-### 1. 입력 변수 (총 16개)
-- **활력징후 (7개)**: `HR`, `Temp`, `SBP`, `DBP`, `MAP`, `Resp`, `O2Sat`
-- **혈액/임상 검사 (9개)**: `WBC`, `Lactate`, `Creatinine`, `Bilirubin_total`, `Platelets`, `FiO2`, `BUN`, `Glucose`, `pH`
-
-### 2. 위험도 판정 및 경보 정책
-- 서빙 모델: 고정 LSTM 모델(`lstm_full_pw10`, 24×64 시퀀스 입력)
-- 모델 출력(`0–1`)을 화면 점수(`0–100점`)로 변환하며, 승인 임계값 **`0.2` (20점)** 이상 시 `high` 경보를 생성합니다.
-- 관측 이력이 24행 미만인 초기 구간은 예측 불가(`unavailable`)로 구분합니다.
-
-### 3. 잠금 Test 평가 요약 (연구용 고정 평가)
-- **AUROC**: `0.8244`
-- **AUPRC (AP)**: `0.1319`
-- **Brier Score**: `0.0526`
-- **Normalized Utility Score**: `0.2977`
-
----
-
-## 로컬 실행 안내
-
-`AI`, `Backend`, `Frontend` 저장소를 동일한 부모 디렉터리 아래에 나란히 클론한 뒤 실행합니다.
+## 저장소 · 기술 스택
 
 ```text
-Sepsis-SEWS.Team/
-├── AI/
-├── Backend/
-└── Frontend/
+PhysioNet PSV → JSON 변환·검증 → LSTM 추론 → SQLite
+                                              ↕
+                                  Streamlit ↔ FastAPI
 ```
 
-- **전체 설치·모델 배치·DB 적재 및 서버 실행**: [Backend README](https://github.com/Sepis-SEWS/Backend#readme)
-- **대시보드 데모 모드 및 API 연동 실행**: [Frontend README](https://github.com/Sepis-SEWS/Frontend#readme)
-- **모델 학습·검증 파이프라인**: [AI README](https://github.com/Sepis-SEWS/AI#readme)
+| 저장소 | 역할 | 기술 |
+| --- | --- | --- |
+| [AI](https://github.com/Sepis-SEWS/AI#readme) | 데이터 분석 · 환자 단위 분할 · 모델 학습·검증 · 추론 | Python · PyTorch · XGBoost · scikit-learn · SHAP |
+| [Backend](https://github.com/Sepis-SEWS/Backend#readme) | 관측 변환·적재 · 모델 서빙 · 환자·경보 API · 기록 저장 | FastAPI · Pydantic · Uvicorn · SQLite |
+| [Frontend](https://github.com/Sepis-SEWS/Frontend#readme) | ICU 모니터 · 환자 상세 · 경보 워크플로 · 합성 데이터 데모 | Streamlit · Plotly · HTTPX |
 
-> **참고**: PhysioNet 2019 원본 데이터(`.psv`) 및 학습된 모델 체크포인트(`.pt`), 전처리 통계 파일은 용량·보안 관리 정책상 GitHub 저장소에 포함되어 있지 않습니다.
+## 모델 평가
+
+**고정 LSTM `lstm_full_pw10` (24×64)** · 환자 40,336명 · Train 25,814 / Validation 6,454 / Test 8,068 · 환자 단위 분할 · 현재·과거 관측만 사용
+
+| 지표 | 잠금 Test | 팀 목표 | 상태 |
+| --- | ---: | ---: | --- |
+| AUROC | **0.8244** | ≥ 0.82 | 달성 |
+| AUPRC (AP) | **0.1319** | ≥ 0.40 | 미달 |
+| Brier Score | **0.0526** | ≤ 0.15 | 달성 |
+| 정규화 Utility Score | **0.2977** | — | 후속 개선 지표 |
+
+AUROC·AP·Brier는 **예측 가능 시점** 기준입니다. Utility는 초기 24행 미만 구간을 경보 없음으로 처리한 **전체 환자 시간축**, 고정 임계값 `0.2` 기준입니다. [잠금 Test 결과](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_test_evaluation.json) · [평가 정책](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_evaluation_policy_locked.json)
+
+- **탐색** · XGBoost·LSTM·앙상블 비교 · 환자 단위 5-Fold 교차검증. [교차검증 결과](https://github.com/Sepis-SEWS/AI/blob/main/reports/lstm_group5fold_summary.json)
+- **AP 개선 제약** · 예측 가능 Test 시점 양성률 **2.50%** · 원본 Set A/B Lactate 결측률 **96.6–98.3%** · 핵심 검사 관측 부족. [Set A/B 데이터 분석](https://github.com/Sepis-SEWS/AI/blob/main/reports/set_ab_eda.csv)
+- **평가 기준** · AP는 시간별 점수의 정밀도·재현율 평가 · **PhysioNet Utility**는 조기 경보 보상, 지연·미탐·오경보 감점. [공식 평가 방식](https://physionet.org/content/challenge-2019/1.0.0/#evaluation)
+- **후속 방향** · Utility 개선 · Validation에서 임계값·경보 정책 비교 · 잠금 Test 유지.
+
+## 로컬 실행
+
+### 1. 합성 데이터 데모
+
+**Python 3.11 · Git** · Frontend 단독 실행 · 모델 가중치·원본 데이터 불필요
+
+```bash
+git clone https://github.com/Sepis-SEWS/Frontend.git
+cd Frontend
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+SEWS_MODE=demo .venv/bin/python -m streamlit run app.py
+```
+
+브라우저에서 [127.0.0.1:8501](http://127.0.0.1:8501) 접속. 경보 확인·조치 기록은 데모 세션에 저장됩니다.
+
+### 2. 모델·API 연동
+
+합성 데이터 데모 설치 후 `Frontend/`의 상위 폴더에 `AI/`, `Backend/`를 추가합니다.
+
+```bash
+git clone https://github.com/Sepis-SEWS/AI.git
+git clone https://github.com/Sepis-SEWS/Backend.git
+```
+
+- **모델 파일 별도 준비** · `AI/models/lstm_full_pw10_best.pt` · `AI/models/lstm_preprocessing_stats.json` · 잠금 정책과 체크섬 일치 필요.
+- **관측 데이터** · AI 저장소의 `data/data-sepsis/training/` 아래 `training_setA/`, `training_setB/` 사용. [PhysioNet 원본 데이터](https://physionet.org/content/challenge-2019/1.0.0/#accessing-the-data)
+
+**터미널 1 · Backend 설치 → 세트별 50명 변환·검증·적재 → API 실행**
+
+```bash
+cd Backend
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt -r ../AI/requirements.txt
+export SEWS_AI_REPO_ROOT="$(pwd)/../AI"
+export SEWS_DATABASE_PATH="$(pwd)/data/sews.sqlite"
+.venv/bin/python -m tools.physionet2019.run --limit 50
+.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+```
+
+[`/health`](http://127.0.0.1:8000/health)에서 `model_ready=true` 확인. 전체 데이터 적재·PowerShell 명령은 [Backend 실행 가이드](https://github.com/Sepis-SEWS/Backend#실행).
+
+**터미널 2 · 상위 폴더에서 Frontend API 모드 실행**
+
+```bash
+cd Frontend
+SEWS_MODE=api API_BASE_URL=http://127.0.0.1:8000 .venv/bin/python -m streamlit run app.py
+```
+
+브라우저에서 [127.0.0.1:8501](http://127.0.0.1:8501) 접속. 데모가 실행 중이라면 같은 포트를 사용하므로 먼저 종료합니다.
+
+## 팀원별 기여
+
+| GitHub | 주요 기여 |
+| --- | --- |
+| [@Han0615](https://github.com/Han0615) | AI · 데이터 전처리 · 특징 설계 · 모델 학습·검증 · FastAPI 추론 연동 |
+| [@dazigeum](https://github.com/dazigeum) | Backend · PhysioNet 변환·검증 · 연구 재생 시각 · SQLite 일괄 적재 |
+| [@kyungjunn](https://github.com/kyungjunn) | Frontend · Streamlit 대시보드 · API 연동 · 경보 확인·조치 UI · 수동 경보 이력 |
