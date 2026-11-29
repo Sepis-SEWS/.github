@@ -120,5 +120,5 @@ SEWS_MODE=api API_BASE_URL=http://127.0.0.1:8000 .venv/bin/python -m streamlit r
 | --- | --- | --- |
 | [@Han0615](https://github.com/Han0615) | AI 모델링 | 시계열 특징 설계 · 모델 학습 · 환자 단위 교차검증 |
 | [@handahyun](https://github.com/handahyun) | 데이터·백엔드 | PhysioNet 변환·검증 · SQLite 적재 · FastAPI 연동 |
-| [@kyungjunn](https://github.com/kyungjunn) | 프론트엔드 | ICU 대시보드 · 경보 확인·조치 화면 · 시연 화면 구성 |
+| [@kyungjunn](https://github.com/kyungjunn) | 프론트엔드·XAI | ICU 대시보드 · 경보 확인·조치 화면 · 시연 화면 구성 · SHAP 기반 모델 예측 설명 |
 | [@mooonu](https://github.com/mooonu) | 성능 평가·경보 정책 | 성능 지표 분석 · Utility 기반 임계값 비교 · 발표 결과 정리 |
