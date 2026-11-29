@@ -30,6 +30,15 @@ Streamlit **합성 데이터 데모** 캡처 · 합성 환자 24명 · 경보 4�
 
 **시연 순서** · 통합 모니터 → 환자 `P-2041` 상세 → 경보 확인 → 평가·조치 저장
 
+### XAI · v2-16 TreeSHAP
+
+Streamlit **환자 상세 → 위험도 판단 근거** · 합성 관측값을 입력한 v2-16 XGBoost의 실제 추론 결과
+
+[![v2-16 TreeSHAP 위험도 판단 근거 화면 · 특징별 상승·하락 기여도와 원본 관측](https://raw.githubusercontent.com/Sepis-SEWS/.github/main/profile/assets/xai.webp)](https://github.com/Sepis-SEWS/.github/blob/main/profile/assets/xai.webp)
+
+- **빨간색 / 파란색** · 해당 시점의 모델 출력을 높인 / 낮춘 특징
+- **원본 관측** · 기여 특징의 관측 구간·건수·첫 값·최근 값
+
 ## 저장소 · 기술 스택
 
 ```text
