@@ -5,7 +5,7 @@
 최근 **24시간**의 활력징후·검사 수치로 패혈증 발병 **약 6시간 전 조기 경보**를 목표로 한 연구용 프로토타입입니다. 
 
 [PhysioNet/CinC Challenge 2019](https://physionet.org/content/challenge-2019/1.0.0/)
-[결과 화면](#결과-화면) · [모델 평가](#모델-평가) · [로컬 실행](#로컬-실행) · [팀원별 역할](#팀원별-역할)
+[결과 화면](#결과-화면) · [모델 평가](#모델-평가) · [트러블슈팅](#트러블슈팅) · [로컬 실행](#로컬-실행) · [팀원별 역할](#팀원별-역할)
 
 ## 주요 기능
 
@@ -70,6 +70,22 @@ AUROC·AP·Brier는 **예측 가능 시점** 기준입니다. Utility는 초기 
 - **AP 개선 제약** · 예측 가능 Test 시점 양성률 **2.50%** · 원본 Set A/B Lactate 결측률 **96.6–98.3%** · 핵심 검사 관측 부족. [Set A/B 데이터 분석](https://github.com/Sepis-SEWS/AI/blob/main/reports/set_ab_eda.csv)
 - **평가 기준** · AP는 시간별 점수의 정밀도·재현율 평가 · **PhysioNet Utility**는 조기 경보 보상, 지연·미탐·오경보 감점. [공식 평가 방식](https://physionet.org/content/challenge-2019/1.0.0/#evaluation)
 - **후속 방향** · Utility 개선 · Validation에서 임계값·경보 정책 비교 · 잠금 Test 유지.
+
+## 트러블슈팅
+
+### 1. 결측이 많은 ICU 데이터에서 입력 변수 선택
+
+- **문제** · 활력징후와 검사값의 측정 빈도가 달라, 모든 변수에서 같은 수준의 24시간 추세를 얻기 어려웠습니다.
+- **원인** · Set A/B의 환자별 평균 결측률은 심박수 **8.3~13.8%**, 평균동맥압 **10.9~16.6%**, 젖산 **96.6~98.3%**였습니다. 활력징후는 자주 기록됐지만, 주요 검사는 관측이 드물었습니다. [결측률 분석](https://github.com/Sepis-SEWS/AI/blob/main/reports/set_ab_eda.csv)
+- **해결** · 기본 모델에 **활력징후 7개와 검사·임상 변수 9개**를 사용했습니다. 자주 측정되는 활력징후는 **시간별 추세**에 활용하고, 드물게 측정되는 검사에는 **최근 측정 횟수와 마지막 측정 후 경과 시간**을 특징으로 추가했습니다.
+- **결과** · 같은 환자 분할과 하이퍼파라미터를 사용한 XGBoost 비교에서, 측정 이력 특징을 추가하자 **Validation AP가 0.0772에서 0.0923으로 상승**했습니다. [비교 실험](https://github.com/Sepis-SEWS/AI/blob/main/reports/xgboost_missingness_full.json)
+
+### 2. AUPRC 개선 한계와 평가 우선순위 조정
+
+- **문제** · 여러 모델과 특징 조합을 비교했지만 AUPRC 목표 **0.40**에 도달하지 못했습니다.
+- **원인** · 예측 가능한 Test 시점의 양성 비율은 **2.50%**였고, 젖산 등 핵심 검사값의 결측률이 높았습니다. 관측 정보가 제한된 상황에서 정밀도를 유지하며 더 많은 양성 시점을 찾아내기 어려웠습니다.
+- **해결** · 클래스 가중치, 시계열 특징, 앙상블, 입력 변수 확장을 비교했습니다. 현재 데이터에서 확인한 개선 폭을 바탕으로 AUPRC는 계속 추적하고, 후속 경보 정책은 **조기 탐지·미탐·오경보를 반영하는 PhysioNet Utility Score**에 우선순위를 두기로 했습니다. [PhysioNet 평가 방식](https://physionet.org/content/challenge-2019/1.0.0/#evaluation)
+- **결과** · 같은 평가 코호트에서 **AP는 0.1319 → 0.1971로 상승**했지만 **정규화 Utility는 0.2977 → 0.2438로 하락**했습니다. 위험 점수의 순위가 개선돼도 각 모델의 고정 임계값에서 경보 성과까지 함께 좋아지지는 않았습니다. 다음 단계는 **Validation에서 경보 임계값과 경보 정책을 비교해 Utility를 높이는 것**입니다. [기본 LSTM 평가](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_test_evaluation.json) · [v2-16 평가](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_v2/test.json)
 
 ## 로컬 실행
 
