@@ -2,18 +2,21 @@
 
 **Team.중증예상센터** · 중환자실(ICU) 시간별 관측 → 패혈증 위험 점수 → 경보 확인·조치 기록
 
-최근 **24시간**의 활력징후·검사 수치로 패혈증 발병 **약 6시간 전 조기 경보**를 목표로 한 연구용 프로토타입입니다. 
+시간별 활력징후·검사 수치로 패혈증 발병 **약 6시간 전 조기 경보**를 목표로 한 연구용 프로토타입입니다. 최종 모델은 **v2-16 Personal XGBoost**입니다.
 
 [PhysioNet/CinC Challenge 2019](https://physionet.org/content/challenge-2019/1.0.0/)
 [결과 화면](#결과-화면) · [모델 평가](#모델-평가) · [트러블슈팅](#트러블슈팅) · [로컬 실행](#로컬-실행) · [팀원별 역할](#팀원별-역할)
+
+[검증 환자 12명 재생 및 Docker Compose](https://github.com/Sepis-SEWS/Backend/blob/main/DEMO.md) · [과제 기술 리포트](https://github.com/Sepis-SEWS/Backend/blob/main/TECHNICAL_REPORT.md)
 
 ## 주요 기능
 
 | 기능 | 핵심 구현 |
 | --- | --- |
-| 조기 경보 | 시간별 관측 16개 변수 · 최근 24시간 LSTM 추론 · 모델 출력 `0.2`(화면 20점) 이상 경보 · 관측 24행 미만은 계산 불가 |
+| 조기 경보 | **v2-16 XGBoost** · 원본 변수 40개(ICULOS 포함) · 최근 24시간 특징·누적 관측 이력 · Warning `0.05864` · Alert `0.10339` 이상 · 24행 미만 계산 불가 |
 | ICU 통합 모니터 | 환자·고위험·미확인 경보 집계 · 환자 검색 · 담당자·위험 단계 필터 |
-| 환자 상세 | 최근 24시간 위험 점수·활력징후·검사 추세 · 결측·예측 불가 표시 |
+| 환자 상세 | 최근 24시간 위험 점수·활력징후·검사 추세 · 결측·예측 불가 표시 · 부분 SOFA · TreeSHAP Waterfall |
+| 모델 보정 | Validation Calibration Curve · 보정 전후 Brier·ECE |
 | 경보 대응 | 모델 경보·수동 경보 이력 · 경보 확인 · 평가·조치 기록 · API 모드 SQLite 저장 |
 
 화면 점수는 **연구용 모델 점수(0–100점)**이며, 임상 진단과 발생 확률 산정에는 사용하지 않습니다.
@@ -42,9 +45,9 @@ Streamlit **환자 상세 → 위험도 판단 근거** · 합성 관측값을 �
 ## 저장소 · 기술 스택
 
 ```text
-PhysioNet PSV → JSON 변환·검증 → LSTM 추론 → SQLite
-                                              ↕
-                                  Streamlit ↔ FastAPI
+PhysioNet PSV → JSON 변환·검증 → v2-16 XGBoost·TreeSHAP → SQLite
+                                                          ↕
+                                              Streamlit ↔ FastAPI
 ```
 
 | 저장소 | 역할 | 기술 |
@@ -55,18 +58,19 @@ PhysioNet PSV → JSON 변환·검증 → LSTM 추론 → SQLite
 
 ## 모델 평가
 
-**고정 LSTM `lstm_full_pw10` (24×64)** · 환자 40,336명 · Train 25,814 / Validation 6,454 / Test 8,068 · 환자 단위 분할 · 현재·과거 관측만 사용
+**최종 모델 · v2-16 Personal XGBoost** · 환자 40,336명 · Train 25,814 / Validation 6,454 / Test 8,068 · 환자 단위 분할 · 현재·과거 관측만 사용
 
-| 지표 | 잠금 Test | 팀 목표 | 상태 |
-| --- | ---: | ---: | --- |
-| AUROC | **0.8244** | ≥ 0.82 | 달성 |
-| AUPRC (AP) | **0.1319** | ≥ 0.40 | 미달 |
-| Brier Score | **0.0526** | ≤ 0.15 | 달성 |
-| 정규화 Utility Score | **0.2977** | — | 후속 개선 지표 |
+| 지표 | v2-16 Validation | v2-16 고정 Test | 팀 목표 | 상태 |
+| --- | ---: | ---: | ---: | --- |
+| AUROC | 0.8808 | **0.8636** | ≥ 0.82 | 최종 모델 5-Fold 미측정 |
+| AUPRC (AP) | 0.2051 | **0.1971** | ≥ 0.40 | 미달 |
+| Brier Score (보정 후) | 0.02156 | **0.02201** | ≤ 0.15 | 달성 |
+| 정규화 Utility Score | 0.2061 | **0.2438** | — | 후속 개선 지표 |
 
-AUROC·AP·Brier는 **예측 가능 시점** 기준입니다. Utility는 초기 24행 미만 구간을 경보 없음으로 처리한 **전체 환자 시간축**, 고정 임계값 `0.2` 기준입니다. [잠금 Test 결과](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_test_evaluation.json) · [평가 정책](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_evaluation_policy_locked.json)
+- **평가 범위** · AUROC·AP·Brier는 예측 가능 시점 기준(Test 6,149명·135,693시점) · Test는 v1에서 사용한 코호트 재사용. [Validation 결과](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_v2/validation.json) · [Test 결과](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_v2/test.json)
+- **경보 정책** · Validation 특이도 95% 이상 조건으로 선택한 원시 임계값 `0.10338947921991348` · Utility는 초기 23행을 경보 없음으로 처리한 전체 환자 시간축 기준. [평가 정책](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_v2/policy.json)
 
-- **탐색** · XGBoost·LSTM·앙상블 비교 · 환자 단위 5-Fold 교차검증. [교차검증 결과](https://github.com/Sepis-SEWS/AI/blob/main/reports/lstm_group5fold_summary.json)
+- **탐색** · XGBoost·LSTM·앙상블 비교 · 초기 LSTM 환자 단위 5-Fold 교차검증. [교차검증 결과](https://github.com/Sepis-SEWS/AI/blob/main/reports/lstm_group5fold_summary.json)
 - **AP 개선 제약** · 예측 가능 Test 시점 양성률 **2.50%** · 원본 Set A/B Lactate 결측률 **96.6–98.3%** · 핵심 검사 관측 부족. [Set A/B 데이터 분석](https://github.com/Sepis-SEWS/AI/blob/main/reports/set_ab_eda.csv)
 - **평가 기준** · AP는 시간별 점수의 정밀도·재현율 평가 · **PhysioNet Utility**는 조기 경보 보상, 지연·미탐·오경보 감점. [공식 평가 방식](https://physionet.org/content/challenge-2019/1.0.0/#evaluation)
 - **후속 방향** · Utility 개선 · Validation에서 임계값·경보 정책 비교 · 잠금 Test 유지.
@@ -77,7 +81,7 @@ AUROC·AP·Brier는 **예측 가능 시점** 기준입니다. Utility는 초기 
 
 - **문제** · 변수별 측정 빈도 차이 · 24시간 추세 확보의 어려움
 - **원인** · Set A/B 환자별 평균 결측률 · 심박수 **8.3–13.8%** · 평균동맥압 **10.9–16.6%** · 젖산 **96.6–98.3%**. [결측률 분석](https://github.com/Sepis-SEWS/AI/blob/main/reports/set_ab_eda.csv)
-- **해결** · 기본 모델 입력 **활력징후 7개 + 검사·임상 변수 9개** · 고빈도 활력징후의 시간별 추세 · 저빈도 검사의 최근 측정 횟수·마지막 측정 후 경과 시간
+- **해결** · 초기 16변수 실험 **활력징후 7개 + 검사·임상 변수 9개** · 고빈도 활력징후의 시간별 추세 · 저빈도 검사의 최근 측정 횟수·마지막 측정 후 경과 시간
 - **결과** · XGBoost 비교 · 동일 환자 분할·하이퍼파라미터 · 측정 이력 특징 추가 후 **Validation AP 0.0772 → 0.0923**. [비교 실험](https://github.com/Sepis-SEWS/AI/blob/main/reports/xgboost_missingness_full.json)
 
 ### 2. AUPRC 개선 한계와 Utility 우선순위
@@ -103,41 +107,9 @@ SEWS_MODE=demo .venv/bin/python -m streamlit run app.py
 
 브라우저에서 [127.0.0.1:8501](http://127.0.0.1:8501) 접속. 경보 확인·조치 기록은 데모 세션에 저장됩니다.
 
-### 2. 모델·API 연동
+### 2. 검증 환자 재생 시연
 
-합성 데이터 데모 설치 후 `Frontend/`의 상위 폴더에 `AI/`, `Backend/`를 추가합니다.
-
-```bash
-git clone https://github.com/Sepis-SEWS/AI.git
-git clone https://github.com/Sepis-SEWS/Backend.git
-```
-
-- **모델 파일 별도 준비** · `AI/models/lstm_full_pw10_best.pt` · `AI/models/lstm_preprocessing_stats.json` · 잠금 정책과 체크섬 일치 필요.
-- **관측 데이터** · AI 저장소의 `data/data-sepsis/training/` 아래 `training_setA/`, `training_setB/` 사용. [PhysioNet 원본 데이터](https://physionet.org/content/challenge-2019/1.0.0/#accessing-the-data)
-
-**터미널 1 · Backend 설치 → 세트별 50명 변환·검증·적재 → API 실행**
-
-```bash
-cd Backend
-python3.11 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt -r ../AI/requirements.txt
-export SEWS_AI_REPO_ROOT="$(pwd)/../AI"
-export SEWS_DATABASE_PATH="$(pwd)/data/sews.sqlite"
-.venv/bin/python -m tools.physionet2019.run --limit 50
-.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
-```
-
-[`/health`](http://127.0.0.1:8000/health)에서 `model_ready=true` 확인. 전체 데이터 적재·PowerShell 명령은 [Backend 실행 가이드](https://github.com/Sepis-SEWS/Backend#실행).
-
-**터미널 2 · 상위 폴더에서 Frontend API 모드 실행**
-
-```bash
-cd Frontend
-SEWS_MODE=api API_BASE_URL=http://127.0.0.1:8000 .venv/bin/python -m streamlit run app.py
-```
-
-브라우저에서 [127.0.0.1:8501](http://127.0.0.1:8501) 접속. 데모가 실행 중이라면 같은 포트를 사용하므로 먼저 종료합니다.
-
+AI·Backend·Frontend를 같은 상위 폴더에 두고 검증 환자 12명으로 재생합니다. 조기 경보 사례, 오경보, 무경보, 관측 부족을 확인할 수 있습니다. [Compose와 Python 실행 절차](https://github.com/Sepis-SEWS/Backend/blob/main/DEMO.md)
 
 ## 팀원별 역할
 
