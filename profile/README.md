@@ -5,9 +5,9 @@
 시간별 활력징후·검사 수치로 패혈증 발병 **약 6시간 전 조기 경보**를 목표로 한 연구용 프로토타입입니다. 최종 모델은 **v2-16 Personal XGBoost**입니다.
 
 [PhysioNet/CinC Challenge 2019](https://physionet.org/content/challenge-2019/1.0.0/)
-[결과 화면](#결과-화면) · [모델 평가](#모델-평가) · [트러블슈팅](#트러블슈팅) · [로컬 실행](#로컬-실행) · [팀원별 역할](#팀원별-역할)
+[결과 화면](#결과-화면) · [모델 평가](#모델-평가) · [트러블슈팅](#트러블슈팅) · [로컬 실행](#로컬-실행) · [재현성](#재현성) · [팀원별 역할](#팀원별-역할)
 
-[검증 환자 12명 재생 및 Docker Compose](https://github.com/Sepis-SEWS/Backend/blob/main/DEMO.md) · [과제 기술 리포트](https://github.com/Sepis-SEWS/Backend/blob/main/TECHNICAL_REPORT.md)
+[검증 환자 12명 재생 및 Docker Compose](https://github.com/Sepis-SEWS/Backend/blob/main/DEMO.md) · [FastAPI 엔드포인트](https://github.com/Sepis-SEWS/Backend#역할-분리) · [과제 기술 리포트](https://github.com/Sepis-SEWS/Backend/blob/main/TECHNICAL_REPORT.md)
 
 ## 주요 기능
 
@@ -42,12 +42,28 @@ Streamlit **환자 상세 → 위험도 판단 근거** · 합성 관측값을 �
 - **빨간색 / 파란색** · 해당 시점의 모델 출력을 높인 / 낮춘 특징
 - **원본 관측** · 기여 특징의 관측 구간·건수·첫 값·최근 값
 
+### 검증 환자 재생 · 낮음에서 경보까지
+
+PhysioNet Validation 환자 12명의 과거 관측을 재생한 API 모드입니다. 대표 사례는 ICU 45시간에 낮음, 46시간에 Warning, 49시간에 Alert가 됐습니다. 이 사례의 첫 경보는 Challenge 라벨 기준 발병 시각보다 **2시간** 앞섰습니다. [12명 재생과 발표 순서](https://github.com/Sepis-SEWS/Backend/blob/main/DEMO.md#발표-순서)
+
+| 45시간 · 낮음 | 46시간 · Warning | 49시간 · Alert |
+| --- | --- | --- |
+| ![45시간 관측의 낮음 단계](https://raw.githubusercontent.com/Sepis-SEWS/.github/main/profile/assets/replay-low.webp) | ![46시간 관측의 Warning 단계](https://raw.githubusercontent.com/Sepis-SEWS/.github/main/profile/assets/replay-warning.webp) | ![49시간 관측의 Alert 단계](https://raw.githubusercontent.com/Sepis-SEWS/.github/main/profile/assets/replay-alert.webp) |
+
+경보 대응 화면에서 **경보 발생 시점**의 점수와 TreeSHAP 기여도를 확인할 수 있습니다.
+
+![검증 재생에서 발생한 경보의 점수와 TreeSHAP Waterfall](https://raw.githubusercontent.com/Sepis-SEWS/.github/main/profile/assets/replay-alert-shap.webp)
+
 ## 저장소 · 기술 스택
 
-```text
-PhysioNet PSV → JSON 변환·검증 → v2-16 XGBoost·TreeSHAP → SQLite
-                                                          ↕
-                                              Streamlit ↔ FastAPI
+```mermaid
+flowchart LR
+    PSV[PhysioNet PSV] --> Replay[검증 환자 재생 CLI]
+    ZIP[v2-16 추론 ZIP] --> Replay
+    ZIP --> API[FastAPI · 체크섬 검증 후 모델 로드]
+    Replay --> DB[(SQLite · 관측·예측·경보)]
+    DB <--> API
+    API <--> UI[Streamlit 대시보드]
 ```
 
 | 저장소 | 역할 | 기술 |
@@ -74,6 +90,18 @@ PhysioNet PSV → JSON 변환·검증 → v2-16 XGBoost·TreeSHAP → SQLite
 - **AP 개선 제약** · 예측 가능 Test 시점 양성률 **2.50%** · 원본 Set A/B Lactate 결측률 **96.6–98.3%** · 핵심 검사 관측 부족. [Set A/B 데이터 분석](https://github.com/Sepis-SEWS/AI/blob/main/reports/set_ab_eda.csv)
 - **평가 기준** · AP는 시간별 점수의 정밀도·재현율 평가 · **PhysioNet Utility**는 조기 경보 보상, 지연·미탐·오경보 감점. [공식 평가 방식](https://physionet.org/content/challenge-2019/1.0.0/#evaluation)
 - **후속 방향** · Utility 개선 · Validation에서 임계값·경보 정책 비교 · 잠금 Test 유지.
+
+### Validation PR 곡선과 모델 보정
+
+[![v2-16 Validation 정밀도·재현율 곡선](https://raw.githubusercontent.com/Sepis-SEWS/AI/main/reports/final_v2/pr_curve.png)](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_v2/pr_curve.png)
+
+Platt 보정 후 Validation Brier는 **0.02154 → 0.02156**, ECE는 **0.00202 → 0.00329**로 두 지표 모두 소폭 악화했습니다. [보정 결과와 구간별 예측 건수](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_v2/dashboard_metrics.json)
+
+![Streamlit 모델 보정 화면의 Validation 보정 전후 곡선과 Brier·ECE](https://raw.githubusercontent.com/Sepis-SEWS/.github/main/profile/assets/validation-calibration.webp)
+
+### CPU 추론 지연
+
+Apple M5에서 localhost HTTP로 24시간 입력을 단건 처리했습니다. 워밍업 10회 후 순차 요청 100회의 평균은 **27.66 ms**, P95는 **30.50 ms**였습니다. 4코어급 Linux 조건은 별도 측정이 필요합니다. [측정 원자료](https://github.com/Sepis-SEWS/AI/blob/main/reports/final_v2/latency_local.json) · [측정 조건](https://github.com/Sepis-SEWS/Backend/blob/main/TECHNICAL_REPORT.md#6-cpu-추론-지연)
 
 ## 트러블슈팅
 
@@ -110,6 +138,12 @@ SEWS_MODE=demo .venv/bin/python -m streamlit run app.py
 ### 2. 검증 환자 재생 시연
 
 AI·Backend·Frontend를 같은 상위 폴더에 두고 검증 환자 12명으로 재생합니다. 조기 경보 사례, 오경보, 무경보, 관측 부족을 확인할 수 있습니다. [Compose와 Python 실행 절차](https://github.com/Sepis-SEWS/Backend/blob/main/DEMO.md)
+
+## 재현성
+
+- **고정 모델 ZIP** · v2-16 XGBoost와 전처리 통계, Platt 보정기, 경보 정책을 묶었습니다. 로드 시 모델과 보정기의 SHA-256을 확인합니다. [추론 패키지](https://github.com/Sepis-SEWS/AI/blob/main/dist/sews-v2-16-inference.zip) · [로드 코드](https://github.com/Sepis-SEWS/AI/blob/main/src/inference/predict_v2.py)
+- **Parquet 특징 행렬** · 고정 v2-16의 변환을 사용해 Train·Validation 특징을 각각 내보낼 수 있습니다. [내보내기 절차](https://github.com/Sepis-SEWS/Backend/blob/main/DEMO.md#제출-근거-재생성)
+- **MLflow 실험 기록** · 저장된 튜닝 결과 72건을 MLflow에 소급 등록하는 스크립트를 제공합니다. [등록 스크립트](https://github.com/Sepis-SEWS/AI/blob/main/src/training/import_mlflow.py)
 
 ## 팀원별 역할
 
